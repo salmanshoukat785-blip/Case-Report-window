@@ -45,24 +45,35 @@ jobs:
         run: python test_core.py
         continue-on-error: true
 
-      - name: Build EXE
+      - name: Build app folder (PyInstaller)
         working-directory: ${{ steps.find.outputs.dir }}
-        run: pyinstaller --noconfirm --onefile --windowed --name CaseReportProcessor --add-data "assets;assets" app.py
+        run: pyinstaller --noconfirm --onedir --windowed --name CaseReportProcessor --add-data "assets;assets" app.py
 
-      - name: Collect EXE
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build Setup installer
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          $p = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $p)) { $p = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          & $p "/DAppVer=1.${{ github.run_number }}" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Collect installer
         shell: bash
         run: |
           mkdir -p dist_out
-          cp "${{ steps.find.outputs.dir }}/dist/CaseReportProcessor.exe" dist_out/
+          cp "${{ steps.find.outputs.dir }}/installer_out/CaseReportProcessor-Setup.exe" dist_out/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CaseReportProcessor-exe
-          path: dist_out/CaseReportProcessor.exe
+          name: CaseReportProcessor-Setup
+          path: dist_out/CaseReportProcessor-Setup.exe
 
-      - name: Publish EXE as Release
+      - name: Publish Setup as Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: exe-build-${{ github.run_number }}
-          name: Windows EXE Build ${{ github.run_number }}
-          files: dist_out/CaseReportProcessor.exe
+          tag_name: setup-build-${{ github.run_number }}
+          name: Setup Build ${{ github.run_number }}
+          files: dist_out/CaseReportProcessor-Setup.exe
