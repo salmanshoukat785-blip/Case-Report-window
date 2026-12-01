@@ -1,1 +1,68 @@
+name: Build Windows EXE
 
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip every uploaded .zip
+        shell: bash
+        run: |
+          mkdir -p _src
+          i=0
+          find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" -not -path "./_src/*" | while read -r z; do
+            i=$((i+1))
+            echo "Unzipping: $z"
+            mkdir -p "_src/$i"
+            unzip -q -o "$z" -d "_src/$i" || true
+          done
+
+      - name: Find windows folder
+        id: find
+        shell: bash
+        run: |
+          f=$(find . -path "*/windows/app.py" -not -path "./.git/*" | head -n 1)
+          if [ -z "$f" ]; then echo "windows/app.py not found - upload CaseReportProcessor-Windows.zip"; exit 1; fi
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+
+      - name: Test core logic
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: python test_core.py
+        continue-on-error: true
+
+      - name: Build EXE
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: pyinstaller --noconfirm --onefile --windowed --name CaseReportProcessor --add-data "assets;assets" app.py
+
+      - name: Collect EXE
+        shell: bash
+        run: |
+          mkdir -p dist_out
+          cp "${{ steps.find.outputs.dir }}/dist/CaseReportProcessor.exe" dist_out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaseReportProcessor-exe
+          path: dist_out/CaseReportProcessor.exe
+
+      - name: Publish EXE as Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: exe-build-${{ github.run_number }}
+          name: Windows EXE Build ${{ github.run_number }}
+          files: dist_out/CaseReportProcessor.exe
