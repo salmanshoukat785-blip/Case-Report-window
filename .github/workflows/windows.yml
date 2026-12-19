@@ -13,25 +13,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip every uploaded .zip
-        shell: bash
-        run: |
-          mkdir -p _src
-          i=0
-          find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" -not -path "./_src/*" | while read -r z; do
-            i=$((i+1))
-            echo "Unzipping: $z"
-            mkdir -p "_src/$i"
-            unzip -q -o "$z" -d "_src/$i" || true
-          done
-
-      - name: Find windows folder
+      - name: Unzip every uploaded .zip and find windows folder
         id: find
-        shell: bash
+        shell: python
         run: |
-          f=$(find . -path "*/windows/app.py" -not -path "./.git/*" | head -n 1)
-          if [ -z "$f" ]; then echo "windows/app.py not found - upload CaseReportProcessor-Windows.zip"; exit 1; fi
-          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+          import os, sys, zipfile, glob
+          out = os.environ["GITHUB_OUTPUT"]
+          zips = [p for p in glob.glob("*.zip") + glob.glob("*/*.zip") if not p.startswith(("_src", ".git"))]
+          print("Zip files found:", zips)
+          for i, z in enumerate(zips, 1):
+              try:
+                  with zipfile.ZipFile(z) as zf:
+                      zf.extractall(os.path.join("_src", str(i)))
+                  print("Unzipped OK:", z)
+              except Exception as e:
+                  print("FAILED to unzip", z, e)
+          hits = []
+          for root, dirs, files in os.walk("."):
+              if ".git" in root.split(os.sep):
+                  continue
+              if os.path.basename(root) == "windows" and "app.py" in files:
+                  hits.append(root)
+          print("windows folders found:", hits)
+          if not hits:
+              print("windows/app.py not found - upload CaseReportProcessor-Windows.zip")
+              sys.exit(1)
+          with open(out, "a") as f:
+              f.write("dir=" + hits[0].replace("\\", "/") + "\n")
 
       - uses: actions/setup-python@v5
         with:
@@ -77,3 +85,4 @@ jobs:
           tag_name: setup-build-${{ github.run_number }}
           name: Setup Build ${{ github.run_number }}
           files: dist_out/CaseReportProcessor-Setup.exe
+          
